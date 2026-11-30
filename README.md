@@ -8,7 +8,7 @@ Production runs at [https://geogrind.cz](https://geogrind.cz) (see [Production](
 
 Early development. Current features:
 
-- Full-screen world map that opens on the Czech Republic (MapLibre GL JS, OpenFreeMap vector tiles) with pan,
+- Full-screen world map that opens on a world overview centred on Europe and Africa (MapLibre GL JS, OpenFreeMap vector tiles) with pan,
   zoom and zoom buttons; the collapsible attribution sits in the top-left corner
 - The application is localised into two languages, Czech and English:
   - Czech (`/cs`) and English (`/en`) versions; `/` redirects by browser language (fallback Czech)

@@ -79,7 +79,7 @@ export const createMapEngine: CreateMapEngine = ({
     map = new MapLibreMap({
       container,
       style: MAP_CONFIG.styleUrl,
-      bounds: MAP_CONFIG.czechBounds,
+      bounds: MAP_CONFIG.initialBounds,
       attributionControl: false,
       fitBoundsOptions: { padding: FIT_PADDING_PX },
     });

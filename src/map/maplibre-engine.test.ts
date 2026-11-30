@@ -82,14 +82,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("createMapEngine", () => {
-  it("AC-2: fits the Czech bounds with the configured style", () => {
+  it("015 AC-1: opens on the initial world bounds with the configured style", () => {
     createMapEngine(options());
 
     expect(mocks.construct).toHaveBeenCalledWith(
       expect.objectContaining({
         container,
         style: MAP_CONFIG.styleUrl,
-        bounds: MAP_CONFIG.czechBounds,
+        bounds: MAP_CONFIG.initialBounds,
       }),
     );
   });
