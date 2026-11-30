@@ -127,6 +127,9 @@ source code, the author's LinkedIn profile and the operator's e-mail from the pa
   - GitHub: https://github.com/kubiksk8ter/geogrind
   - LinkedIn: https://www.linkedin.com/in/jakub-holecek86/
   - E-mail: a mail link to jakub.holecek31@gmail.com
+
+  Changed in 1.3.1: the footer now has 4 px of spacing above and below the row, so that the touch
+  targets (NFR-5, AC-13) fit inside it on touch displays and do not overlap the tab content.
 - FR-11 Link behaviour: each link is a real link. GitHub and LinkedIn open in a new tab or window
   without passing the referrer or access to the app's page; the app keeps its state (map, panel,
   history). The e-mail link hands a new message to that address to the visitor's mail handler and
