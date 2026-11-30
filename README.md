@@ -101,6 +101,15 @@ Configuration is read from environment variables on the server. Copy `.env.examp
 the server. For local development it is the only variable you have to set; `GEOCODER_CONTACT`,
 `CLIENT_IP_HEADER` and `APP_ORIGIN` are additionally required in production.
 
+To try the development server on a phone in the same network, set the computer's IP address in
+`.env.local` and restart `npm run dev`, then open `http://192.168.0.100:3000` (your address) on
+the phone:
+
+```
+DEV_ALLOWED_ORIGINS=192.168.0.100
+APP_ORIGIN=http://localhost:3000,http://192.168.0.100:3000
+```
+
 In production the app must run as one instance with a writable disk (the limits are kept in a
 file in `STATE_DIR`) behind a reverse proxy that sets `CLIENT_IP_HEADER`; without that the
 per-IP limits cannot be trusted. The production setup that does this is described in
