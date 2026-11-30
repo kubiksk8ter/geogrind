@@ -120,6 +120,14 @@ check_release() {
   fi
 }
 
+# Spec 016: served by the app itself, without a language redirect (no -L, so a redirect fails).
+check_seo_files() {
+  local path
+  for path in /robots.txt /sitemap.xml /og/geogrind-preview-cs.png /og/geogrind-preview-en.png; do
+    expect_status 200 "spec 016 AC-6/7/9: $path is served directly" "$origin$path"
+  done
+}
+
 check_hidden_paths() {
   local path
   for path in /state.json /.data/state.json /api/verify-unknown; do
@@ -177,6 +185,7 @@ check_https_redirect
 check_www_redirect
 check_locale_redirect
 check_release
+check_seo_files
 check_hidden_paths
 check_origin_rules
 check_real_command

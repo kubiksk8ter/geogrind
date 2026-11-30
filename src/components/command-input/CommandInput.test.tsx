@@ -11,6 +11,7 @@ import type { Locale } from "@/i18n/routing";
 import type { MapTarget } from "@/map";
 import type { CommandResult } from "@/shared/actions";
 import type { CommandResponse } from "@/shared/commandContract";
+import { stubMatchMedia } from "@/test/stubMatchMedia";
 import { CommandInput } from "./CommandInput";
 import type { CommandClient } from "./commandClient";
 import { NOTICE_DURATION_MS } from "./notice";
@@ -45,6 +46,7 @@ const failure = (
 
 beforeEach(() => {
   vi.useFakeTimers();
+  stubMatchMedia();
   vi.stubGlobal("cookieStore", { set: () => Promise.resolve() });
   window.history.replaceState(null, "", "/cs");
   window.localStorage.clear();
@@ -358,6 +360,19 @@ describe("cooldown after a success", () => {
     advance(10_000);
 
     expect(document.activeElement).not.toBe(view.input);
+  });
+
+  it("does not re-focus on a touch device, so the keyboard stays hidden", async () => {
+    stubMatchMedia({ touch: true });
+    const { input } = await succeed("cs");
+
+    // jsdom keeps the focus on a disabled input, so check that it is not given back.
+    const focus = vi.spyOn(input, "focus");
+
+    advance(10_000);
+
+    expect((input as HTMLInputElement).disabled).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it("does not submit while paused", async () => {

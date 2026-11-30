@@ -64,6 +64,22 @@ describe("LocaleProvider", () => {
     expect(pushState).not.toHaveBeenCalled();
   });
 
+  it("spec 016 AC-2: switching the language there and back changes the title each time", () => {
+    const pushState = vi.spyOn(window.history, "pushState");
+    // As rendered by the server for /cs.
+    document.title = "GeoGrind – mapa ovládaná textovými příkazy";
+    renderProbe("cs");
+
+    act(() => screen.getByRole("button", { name: "en" }).click());
+    expect(document.title).toBe(
+      "GeoGrind – a map you control with text commands",
+    );
+
+    act(() => screen.getByRole("button", { name: "cs" }).click());
+    expect(document.title).toBe("GeoGrind – mapa ovládaná textovými příkazy");
+    expect(pushState).not.toHaveBeenCalled();
+  });
+
   it("AC-9: selecting the active locale changes nothing", () => {
     const replaceState = vi.spyOn(window.history, "replaceState");
     renderProbe("cs");

@@ -12,5 +12,10 @@ export default defineConfig({
       ),
     },
   },
-  test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
+  test: {
+    environment: "jsdom",
+    include: ["src/**/*.test.{ts,tsx}"],
+    // next-intl imports "next/server" without an extension, which only Vite's resolver accepts.
+    server: { deps: { inline: ["next-intl"] } },
+  },
 });

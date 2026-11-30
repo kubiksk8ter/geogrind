@@ -1,4 +1,9 @@
 {
+  "seo": {
+    "title": "{appName} – mapa ovládaná textovými příkazy",
+    "description": "Napište například „Ukaž Eiffelovu věž“ a mapa vás tam přenese. Mapa světa ovládaná česky i anglicky s pomocí AI. Autor: {author}.",
+    "imageAlt": "Aplikace {appName}"
+  },
   "map": {
     "label": "Mapa",
     "loadError": "Mapu se nepodařilo načíst. Zkuste stránku načíst znovu."
@@ -44,6 +49,11 @@
       "history": "Historie",
       "metrics": "Metriky",
       "terms": "Podmínky"
+    },
+    "links": {
+      "github": "Zdrojový kód na GitHubu",
+      "linkedin": "Autor na LinkedInu",
+      "email": "Napsat provozovateli: {address}"
     },
     "history": {
       "listLabel": "Historie příkazů",
@@ -148,7 +158,7 @@
       "sections": {
         "about": {
           "title": "O službě",
-          "text": "{appName} je bezplatná aplikace. Provozovatel: autor projektu, kontakt {contact}. Služba je poskytována „tak, jak je“, bez záruky dostupnosti, přesnosti ani vhodnosti pro konkrétní účel. Může být kdykoli omezena, změněna nebo ukončena."
+          "text": "{appName} je bezplatná aplikace. Provozovatel: autor projektu. Kontaktovat ho můžete e-mailem přes odkaz s ikonou obálky v dolní části tohoto panelu. Služba je poskytována „tak, jak je“, bez záruky dostupnosti, přesnosti ani vhodnosti pro konkrétní účel. Může být kdykoli omezena, změněna nebo ukončena."
         },
         "rules": {
           "title": "Pravidla používání",
@@ -187,7 +197,7 @@
         },
         "rights": {
           "title": "Vaše práva",
-          "text": "Máte právo na přístup, výmaz, omezení zpracování a námitku proti zpracování a právo podat stížnost u Úřadu pro ochranu osobních údajů (<authority>www.uoou.cz</authority>). Po zničení klíče nelze pseudonym k vám přiřadit, a údaj proto už nelze vyhledat. Uplatnění práv: kontakt výše."
+          "text": "Máte právo na přístup, výmaz, omezení zpracování a námitku proti zpracování a právo podat stížnost u Úřadu pro ochranu osobních údajů (<authority>www.uoou.cz</authority>). Po zničení klíče nelze pseudonym k vám přiřadit, a údaj proto už nelze vyhledat. Svá práva můžete uplatnit e-mailem na adrese {contact} nebo přes odkaz s ikonou obálky v dolní části tohoto panelu."
         },
         "changes": {
           "title": "Změny",
