@@ -16,7 +16,7 @@ export function PanelFooter() {
   const t = useTranslations("panel.links");
 
   return (
-    <footer className="flex shrink-0 justify-end border-t border-neutral-300 pb-[env(safe-area-inset-bottom)]">
+    <footer className="flex shrink-0 justify-end border-t border-neutral-300 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
       {PANEL_LINKS.map(({ id, href, Mark, markClassName }) => {
         const label = t(id, { address: OPERATOR_CONTACT });
         return (
@@ -29,9 +29,10 @@ export function PanelFooter() {
             rel="noopener noreferrer"
             aria-label={label}
             title={label}
-            // The link is 36 px to keep the footer compact; the pseudo-element extends its touch
-            // target upwards to 44 px. The links sit next to each other, so it stays 36 px wide.
-            className={`relative grid size-9 place-items-center text-black transition-shadow duration-300 ${MAP_CONTROL_FOCUS_INSET_CLASS_NAME} ${TRANSITION_CLASS_NAME} after:absolute after:inset-x-0 after:-top-2 after:bottom-0 after:content-['']`}
+            // The link is 36 px; the pseudo-element extends its touch target over the footer's
+            // padding to 44 px, without reaching into the tab content. The links sit next to each
+            // other, so it stays 36 px wide.
+            className={`relative grid size-9 place-items-center text-black transition-shadow duration-300 ${MAP_CONTROL_FOCUS_INSET_CLASS_NAME} ${TRANSITION_CLASS_NAME} after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']`}
           >
             <Mark className={markClassName} />
           </a>

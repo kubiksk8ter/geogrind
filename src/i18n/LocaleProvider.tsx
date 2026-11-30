@@ -57,8 +57,7 @@ export function LocaleProvider({
       );
       document.documentElement.lang = next;
       document.title = documentTitle(next);
-      // A blocked cookie only means the next visit falls back to URL / Accept-Language.
-      cookieStore.set(localeCookie(next)).catch(() => {});
+      window.cookieStore?.set(localeCookie(next)).catch(() => {});
     },
     [locale],
   );
