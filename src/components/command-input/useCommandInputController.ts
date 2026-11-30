@@ -10,6 +10,8 @@ import { isTransient, NOTICE_DURATION_MS, type Notice } from "./notice";
 const COUNTDOWN_TICK_MS = 250;
 // Used when the server says "wait" without a time (it always sends one; this is only a guard).
 const FALLBACK_COOLDOWN_SECONDS = 10;
+// The primary pointer is a finger: phones and tablets, which have an on-screen keyboard.
+const TOUCH_DEVICE_QUERY = "(pointer: coarse)";
 
 const secondsUntil = (end: number) =>
   Math.max(0, Math.ceil((end - Date.now()) / 1000));
@@ -90,7 +92,10 @@ export function useCommandInputController({
 
   const startPause = (seconds: number, { announce = true } = {}) => {
     // A disabled input loses focus, so remember it now to give it back afterwards.
-    refocusAfterPause.current = document.activeElement === inputRef.current;
+    // Not on touch devices, where the focus would reopen the on-screen keyboard.
+    refocusAfterPause.current =
+      document.activeElement === inputRef.current &&
+      !window.matchMedia(TOUCH_DEVICE_QUERY).matches;
     const end = Date.now() + seconds * 1000;
     saveCooldownEnd(end);
     setSecondsLeft(seconds);
