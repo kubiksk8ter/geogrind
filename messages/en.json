@@ -1,4 +1,9 @@
 {
+  "seo": {
+    "title": "{appName} – a map you control with text commands",
+    "description": "Type “Show the Eiffel Tower” and the map takes you there. A world map you control in English or Czech with the help of AI. By {author}.",
+    "imageAlt": "The {appName} app"
+  },
   "map": {
     "label": "Map",
     "loadError": "The map could not be loaded. Please try reloading the page."

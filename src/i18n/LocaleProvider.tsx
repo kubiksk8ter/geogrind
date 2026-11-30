@@ -1,6 +1,6 @@
 "use client";
 
-import { NextIntlClientProvider } from "next-intl";
+import { createTranslator, NextIntlClientProvider } from "next-intl";
 import {
   createContext,
   type ReactNode,
@@ -9,6 +9,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { APP_NAME } from "@/config";
 import cs from "../../messages/cs.json";
 import en from "../../messages/en.json";
 import { localeCookie, localizedPath } from "./locale";
@@ -20,6 +21,16 @@ export interface LocaleSwitch {
 }
 
 const MESSAGES = { cs, en } satisfies Record<Locale, typeof cs>;
+
+// The server renders the title of the requested address; a switch does not navigate.
+function documentTitle(locale: Locale): string {
+  const t = createTranslator({
+    locale,
+    messages: MESSAGES[locale],
+    namespace: "seo",
+  });
+  return t("title", { appName: APP_NAME });
+}
 
 const LocaleSwitchContext = createContext<LocaleSwitch | null>(null);
 
@@ -45,6 +56,7 @@ export function LocaleProvider({
         localizedPath(`${pathname}${search}${hash}`, next),
       );
       document.documentElement.lang = next;
+      document.title = documentTitle(next);
       // A blocked cookie only means the next visit falls back to URL / Accept-Language.
       cookieStore.set(localeCookie(next)).catch(() => {});
     },
