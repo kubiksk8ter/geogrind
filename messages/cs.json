@@ -1,4 +1,9 @@
 {
+  "seo": {
+    "title": "{appName} – mapa ovládaná textovými příkazy",
+    "description": "Napište například „Ukaž Eiffelovu věž“ a mapa vás tam přenese. Mapa světa ovládaná česky i anglicky s pomocí AI. Autor: {author}.",
+    "imageAlt": "Aplikace {appName}"
+  },
   "map": {
     "label": "Mapa",
     "loadError": "Mapu se nepodařilo načíst. Zkuste stránku načíst znovu."

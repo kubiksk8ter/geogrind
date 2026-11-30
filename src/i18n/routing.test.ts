@@ -7,4 +7,8 @@ describe("routing", () => {
     expect(routing.defaultLocale).toBe("cs");
     expect(routing.localePrefix).toBe("always");
   });
+
+  it("spec 016 AC-5: sends no Link header that could contradict the stated alternates", () => {
+    expect(routing.alternateLinks).toBe(false);
+  });
 });

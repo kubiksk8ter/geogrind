@@ -70,6 +70,15 @@ Early development. Current features:
   artwork and favicon), `src/app/favicon.ico` (32 px), `src/app/apple-icon.png` (180 px, opaque) and
   `public/icons/` (192 and 512 px, maskable 512 px, full-bleed). When the artwork changes, regenerate the
   raster copies by hand.
+- Search and sharing ([spec 016](docs/specs/016-seo.md)): each language version has its own title and
+  description (`seo` in `messages/*.json`; the title follows the language switch), a canonical address and
+  `cs`/`en`/`x-default` alternates on the public address `https://geogrind.cz` (`PUBLIC_ORIGIN` in
+  `src/config/index.ts`, also when the app runs elsewhere), Open Graph and X card data. `/robots.txt` keeps
+  crawlers out of `/api/` and names `/sitemap.xml`, which lists `/cs` and `/en`. The sharing preview images
+  (`public/og/geogrind-preview-cs.png`, `-en.png`, 1200 x 630 px, at most 600 KB) are fixed screenshots of the
+  app with the Eiffel Tower highlighted; they are only fetched by link-preview crawlers, and a UI change does
+  not require new ones. When they are retaken, keep both variants identical except for the command text (a test
+  checks it).
 
 Tech stack: TypeScript (strict), Next.js (App Router, with a Route Handler as the server part),
 next-intl, MapLibre GL JS, Tailwind CSS, Base UI, Zustand, Valibot, Groq (AI), Nominatim (geocoding),
@@ -152,7 +161,8 @@ results), a possible AI pause and one short-lived record per client for the limi
 ## Project structure
 
 ```
-src/app/         routes, layouts, global styles ([locale] segment), app icons, web manifest
+src/app/         routes, layouts, global styles ([locale] segment with page metadata), app icons, web manifest,
+                 robots.txt and sitemap.xml
 src/app/api/     Route Handlers of the command and metrics endpoints (wiring only)
 src/components/  React components, one folder per feature (map, language-switch, command-input,
                  history = store, storage and History tab, metrics = Metrics tab, side-panel = tabbed panel,
@@ -162,11 +172,12 @@ src/server/      server-only code: command pipeline, AI client, geocoder, limits
                  privacy (client-id hashing key, state purge, key-expiry cleanup)
 src/instrumentation.ts  server start hook: clears client records left by the previous run
 e2e/             smoke tests (Playwright): map, start-up notice, command input, side panel, language switch
+                 (incl. the title), robots.txt, sitemap and preview images
 src/shared/      contracts shared by browser and server (action list, schemas, text rules, metrics contract)
 src/config/      app-wide constants (app name, author links, operator contact)
 src/i18n/        routing, request config, typed messages, client locale provider
 src/proxy.ts     locale redirect (next-intl)
-public/          static files: installation icons of the web manifest
+public/          static files: installation icons of the web manifest, sharing preview images (og/)
 messages/        cs.json, en.json
 deploy/          production runbook (README.md), release packaging, post-deploy verification;
                  host/ = systemd unit, Caddyfile, journald, sudoers and env templates,
@@ -180,7 +191,7 @@ docs/            specs, designs, architecture
 GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests and pushes to `develop` and `main`:
 
 - **checks:** `lint`, `typecheck`, `test` and `build`.
-- **smoke:** seven Playwright tests against the production build in Chromium (after `checks` passed). The
+- **smoke:** eight Playwright tests against the production build in Chromium (after `checks` passed). The
   command endpoint is answered by the tests, so neither the AI nor the geocoder is called and no secrets are
   needed; the map tiles are loaded from OpenFreeMap. Run them locally with `npm run test:smoke` (the first
   time `npx playwright install chromium`). On failure the report is uploaded as an artifact.

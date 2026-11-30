@@ -108,9 +108,35 @@ test("the language switch changes the texts and the address", async ({
   await open(page);
   await acknowledgeNotice(page);
 
+  await expect(page).toHaveTitle(
+    "GeoGrind – a map you control with text commands",
+  );
   await page.getByRole("radio", { name: "Czech" }).click();
 
   await expect(page).toHaveURL(/\/cs$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "cs");
   await expect(page.getByLabel("Příkaz pro mapu")).toBeVisible();
+  await expect(page).toHaveTitle("GeoGrind – mapa ovládaná textovými příkazy");
+
+  await page.getByRole("radio", { name: "Angličtina" }).click();
+  await expect(page).toHaveTitle(
+    "GeoGrind – a map you control with text commands",
+  );
+});
+
+test("robots.txt, the sitemap and the preview images are served directly", async ({
+  request,
+}) => {
+  const files = [
+    { path: "/robots.txt", type: "text/plain" },
+    { path: "/sitemap.xml", type: "application/xml" },
+    { path: "/og/geogrind-preview-cs.png", type: "image/png" },
+    { path: "/og/geogrind-preview-en.png", type: "image/png" },
+  ];
+
+  for (const { path, type } of files) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"], path).toContain(type);
+  }
 });

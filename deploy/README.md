@@ -130,7 +130,8 @@ shown at [https://geogrind.cz/release.json](https://geogrind.cz/release.json) (`
 
 `bash deploy/verify.sh https://geogrind.cz <commit>` (needs only `curl`, runs at the end of every
 deploy) prints one line per check: https and `www` redirects, `/` to `/cs` or `/en`, the commit in
-`/release.json`, no state file over the web, same-origin rules of `/api/command` and
+`/release.json`, `/robots.txt`, `/sitemap.xml` and both sharing preview images served without a
+redirect, no state file over the web, same-origin rules of `/api/command` and
 `/api/metrics`, one real "Zoom to Prague" (one AI call) and that the proxy replaces `X-Real-IP`
 (the next command must wait). Run it again only after a minute.
 
