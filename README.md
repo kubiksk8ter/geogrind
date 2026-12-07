@@ -56,7 +56,8 @@ Early development. Current features:
       with text equivalents (the pie also has a legend with names and counts).
     - After a server restart the last AI request, the limits, the hour window and the Nominatim status are
       unknown until the next command (hour figures say "since start" during the first hour); the day's
-      token total, cap counter and command results are kept in the state file.
+      token total, cap counter and command results are kept in the state database, which also keeps
+      them for the last 30 days (not shown yet).
   - **Terms:** the terms of use and privacy notice in Czech and English
     ([spec 012](docs/specs/012-terms-and-privacy-notice.md)), including the operator contact in "Your
     rights" (`OPERATOR_CONTACT` in `src/config/index.ts`, also used by the footer e-mail link) and the host note
@@ -103,7 +104,8 @@ Configuration is read from environment variables on the server. Copy `.env.examp
   (e.g. `x-real-ip`); required in production, see below.
 - `APP_ORIGIN` – allowed `Origin` values, comma separated; default `http://localhost:3000`,
   required in production.
-- `STATE_DIR` – optional folder for the limits and daily metrics state, default `.data/` (git-ignored).
+- `STATE_DIR` – optional folder of the state database (`geogrind.db`: limits, daily statistics),
+  default `.data/` (git-ignored). Created when missing.
 - `DAILY_CAP` – optional daily cap of AI calls for all users, default 500.
 
 `GROQ_API_KEY` is required everywhere, in development and in production, and is read only on
@@ -120,7 +122,7 @@ APP_ORIGIN=http://localhost:3000,http://192.168.0.100:3000
 ```
 
 In production the app must run as one instance with a writable disk (the limits are kept in a
-file in `STATE_DIR`) behind a reverse proxy that sets `CLIENT_IP_HEADER`; without that the
+SQLite database in `STATE_DIR`) behind a reverse proxy that sets `CLIENT_IP_HEADER`; without that the
 per-IP limits cannot be trusted. The production setup that does this is described in
 [deploy/README.md](deploy/README.md).
 
@@ -137,19 +139,27 @@ npm start          # run the production build
 
 ## What the server stores
 
-The state file (`STATE_DIR/state.json`) holds the day's counters (AI calls, tokens, command
-results), a possible AI pause and one short-lived record per client for the limits.
+The state database (`STATE_DIR/geogrind.db`, SQLite through the built-in `node:sqlite`, created
+and upgraded automatically) holds one short-lived record per client for the limits, a possible AI
+pause and daily statistics (AI calls, tokens, command results) of the current UTC day and the
+29 days before it; older days are deleted automatically. The statistics hold no client data.
+Nothing is backed up.
 
 - A client is identified by its IPv4 address or the /64 prefix of its IPv6 address, which is
   turned into a keyed hash (HMAC-SHA-256, `keyId~digest`) right after the request arrives. Only
-  this pseudonym reaches the limits, the state file and the metrics; the raw address is never
+  this pseudonym reaches the limits, the database and the metrics; the raw address is never
   stored or logged.
 - The hash key is random, lives only in the server's memory (never on disk) and is destroyed at
   the next UTC midnight, so at most 24 h; a restart also starts with a new key. Every write of the
-  state drops client records of other keys and plain IP addresses left by older versions.
-- A client record disappears at the latest 60 s after its last command (rate limit and cooldown
-  window). At midnight a timer destroys the key and clears all client records even without
-  traffic, and the server start (`src/instrumentation.ts`) clears records left by the previous run.
+  state deletes client records of other keys.
+- A client record stops counting at the latest 60 s after its last command (rate limit and
+  cooldown window) and is removed from the database at the next state change. At midnight a timer
+  destroys the key and deletes all client records even without traffic, and the server start
+  (`src/instrumentation.ts`) deletes records left by the previous run. Both cleanups also compact
+  the database file (`VACUUM`), which erases any remnant of deleted records; a failed cleanup is
+  retried every minute.
+- The JSON state file of earlier versions (`state.json`, `state.lock`, temporary copies) is
+  deleted at server start without being read; its counters are not taken over.
 - At the key change, rate limit and cooldown start empty for everyone; the daily cap is not
   affected. The metrics may count a client twice in "active clients" for up to an hour after it.
 - While the key exists, the hash is pseudonymised (not anonymous) data. In production Caddy keeps
@@ -168,9 +178,11 @@ src/components/  React components, one folder per feature (map, language-switch,
                  history = store, storage and History tab, metrics = Metrics tab, side-panel = tabbed panel,
                  terms = start-up notice, acknowledgement store and Terms tab, icons = shared SVG icons)
 src/map/         map engine interface, MapLibre implementation (incl. highlight layers, tile availability), map config
-src/server/      server-only code: command pipeline, AI client, geocoder, limits state, metrics, env config,
-                 privacy (client-id hashing key, state purge, key-expiry cleanup)
-src/instrumentation.ts  server start hook: clears client records left by the previous run
+src/server/      server-only code: command pipeline, AI client, geocoder, state (limit rules, repository
+                 interfaces; sqlite/ = database access and repositories, the only place with SQL),
+                 metrics, env config, privacy (client-id hashing key, scoped database, key-expiry cleanup)
+src/instrumentation.ts  server start hook: deletes the old state file and client records left by the
+                 previous run
 e2e/             smoke tests (Playwright): map, start-up notice, command input, side panel, language switch
                  (incl. the title), robots.txt, sitemap and preview images
 src/shared/      contracts shared by browser and server (action list, schemas, text rules, metrics contract)

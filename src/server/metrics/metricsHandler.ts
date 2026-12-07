@@ -1,7 +1,8 @@
 import "server-only";
 import type { MetricsResponse } from "@/shared/metricsContract";
 import type { AppEnv } from "../config/env";
-import type { Clock, StateStore } from "../state/types";
+import type { StateDatabase } from "../state/stateDatabase";
+import type { Clock } from "../state/types";
 import type { AiFigures } from "./ai/aiFigures";
 import type { CommandWindow } from "./app/commandWindow";
 import type { ServiceStatus } from "./app/serviceStatus";
@@ -10,7 +11,10 @@ import { buildSnapshot } from "./metricsSnapshot";
 
 /** Only what reading needs: no AI client, geocoder or limit counters can be reached from here. */
 export interface MetricsServices {
-  store: StateStore;
+  /** Only `read`, whose views cannot write. */
+  database: Pick<StateDatabase, "read">;
+  /** keyId of the live key; never creates one. */
+  validKeyId(): string | null;
   figures: AiFigures;
   /** Read only through `summary`; nothing here records a command. */
   commandWindow: Pick<CommandWindow, "summary">;
@@ -42,16 +46,22 @@ export function createMetricsHandler(deps: MetricsHandlerDeps) {
     const guard = guardMetricsRequest(request, env.appOrigins);
     if (!guard.ok) return failure("invalid_request", guard.status);
 
-    const { store, figures, commandWindow, nominatim, clock } =
+    const { database, validKeyId, figures, commandWindow, nominatim, clock } =
       deps.createServices(env);
+    const now = clock.now();
+    const { today, inProgress } = await database.read(({ clients, stats }) => ({
+      today: stats.getCurrentDayData(now),
+      inProgress: clients.getInflightCount(now, validKeyId()),
+    }));
     const metrics = buildSnapshot({
-      state: await store.read(),
+      today,
+      inProgress,
       figures: figures.current(),
       window: commandWindow.summary(),
       nominatim: nominatim.current(),
       model: env.groqModel,
       dailyCap: env.dailyCap,
-      now: clock.now(),
+      now,
     });
     return { status: 200, body: { ok: true, metrics } };
   }

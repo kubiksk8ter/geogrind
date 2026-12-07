@@ -6,7 +6,8 @@ import { abortableSleep } from "../geocoding/requestSpacer";
 import { sharedAiFigures } from "../metrics/ai/aiFigures";
 import { createAiMetricsRecorder } from "../metrics/ai/aiMetricsRecorder";
 import { sharedNominatimStatus } from "../metrics/app/serviceStatus";
-import { createScopedStateStore } from "../state/createScopedStateStore";
+import { sharedClientKeyring } from "../privacy/shared";
+import { createScopedStateDatabase } from "../state/createStateDatabase";
 import { CommandLimits } from "../state/limits";
 import { systemClock } from "../state/types";
 import type { CommandServices } from "./commandHandler";
@@ -32,9 +33,13 @@ function sharedGeocoder({ geocoderUrl, geocoderContact }: AppEnv) {
 }
 
 export function createServices(env: AppEnv): CommandServices {
-  const store = createScopedStateStore(env);
+  const database = createScopedStateDatabase(
+    env,
+    sharedClientKeyring(),
+    systemClock,
+  );
   const metrics = createAiMetricsRecorder({
-    store,
+    database,
     figures: sharedAiFigures(),
     clock: systemClock,
     log: (code) => console.warn("[metrics]", code),
@@ -49,6 +54,6 @@ export function createServices(env: AppEnv): CommandServices {
       },
     }),
     geocoder: sharedGeocoder(env),
-    limits: new CommandLimits(store, systemClock, env.dailyCap),
+    limits: new CommandLimits(database, systemClock, env.dailyCap),
   };
 }

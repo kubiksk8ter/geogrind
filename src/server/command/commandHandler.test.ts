@@ -1,11 +1,17 @@
+// @vitest-environment node
 import * as v from "valibot";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bounds } from "@/shared/actions";
 import { commandResponseSchema } from "@/shared/commandContract";
 import type { Highlight } from "@/shared/highlightSchema";
 import { FakeClock } from "@/test/fakeClock";
 import { createFakeRandomBytes } from "@/test/fakeRandomBytes";
-import { MemoryStateStore } from "@/test/memoryStateStore";
+import {
+  createScopedTestDatabase,
+  createStateFolder,
+  storedClients,
+} from "@/test/stateTestDatabase";
+import { findTraces } from "@/test/traceSearch";
 import type { AiClient, AiResult } from "../ai/types";
 import { type AppEnv, ConfigError } from "../config/env";
 import type { Geocoder } from "../geocoding/types";
@@ -20,7 +26,8 @@ import {
 } from "../privacy/clientKeyring";
 import { CommandLimits } from "../state/limits";
 import { COOLDOWN_MS, RATE_LIMIT_MAX } from "../state/rules";
-import { type StateStore, StateUnavailableError } from "../state/types";
+import type { StateDatabase } from "../state/stateDatabase";
+import { StateUnavailableError } from "../state/types";
 import { createCommandHandler } from "./commandHandler";
 
 const API_KEY = "gsk_test_key_not_real";
@@ -47,7 +54,7 @@ type Interpret = AiClient["interpret"];
 
 class Harness {
   readonly clock = new FakeClock();
-  readonly memory = new MemoryStateStore();
+  readonly folder = createStateFolder();
   readonly logs: unknown[] = [];
   readonly interpret = vi.fn<Interpret>(
     async (): Promise<AiResult> => ({
@@ -62,7 +69,13 @@ class Harness {
     this.keyring.pseudonymize(clientId),
   );
   signal: AbortSignal = new AbortController().signal;
-  store: StateStore = this.memory;
+  /** The real database as the app uses it, scoped to the harness's current key. */
+  readonly scoped = createScopedTestDatabase(
+    this.folder.directory,
+    () => this.keyring.validKeyId(),
+    this.clock,
+  ).database;
+  database: StateDatabase = this.scoped;
   loadEnv: () => AppEnv = () => ENV;
 
   private readonly handler = createCommandHandler({
@@ -70,7 +83,7 @@ class Harness {
     createServices: (env) => ({
       ai: { interpret: this.interpret },
       geocoder: { find: this.find },
-      limits: new CommandLimits(this.store, this.clock, env.dailyCap),
+      limits: new CommandLimits(this.database, this.clock, env.dailyCap),
     }),
     createRequestSignal: () => this.signal,
     log: (entry) => this.logs.push(entry),
@@ -78,7 +91,25 @@ class Harness {
     pseudonymize: (clientId) => this.pseudonymize(clientId),
   });
 
-  /** A server restart as the keyring sees it: the key is lost, the state store stays. */
+  /** Client ids as stored in the database. */
+  storedIds() {
+    return storedClients(this.folder.file).map(({ id }) => id);
+  }
+
+  /** Waits until every measurement reported so far is counted in the database. */
+  async measured() {
+    const expected = this.measurement.mock.calls.length;
+    await vi.waitFor(async () => {
+      const { results } = await this.scoped.read(({ stats }) =>
+        stats.getCurrentDayData(this.clock.now()),
+      );
+      expect(Object.values(results).reduce((sum, n) => sum + n, 0)).toBe(
+        expected,
+      );
+    });
+  }
+
+  /** A server restart as the keyring sees it: the key is lost, the database stays. */
   restart() {
     this.keyring = this.newKeyring(2);
   }
@@ -144,6 +175,7 @@ let h: Harness;
 beforeEach(() => {
   h = new Harness();
 });
+afterEach(() => h.folder.remove());
 
 describe("success", () => {
   it("AC-1: answers with the clipped bounds and starts the cooldown", async () => {
@@ -576,17 +608,20 @@ describe("AI quota", () => {
 });
 
 describe("state problems", () => {
-  const broken: StateStore = {
+  const broken: StateDatabase = {
     async transact(): Promise<never> {
       throw new StateUnavailableError("corrupt");
     },
     async read(): Promise<never> {
       throw new StateUnavailableError("corrupt");
     },
+    async compact(): Promise<never> {
+      throw new StateUnavailableError("corrupt");
+    },
   };
 
   it("AC-29: unavailable state means the generic error and no AI call", async () => {
-    h.store = broken;
+    h.database = broken;
 
     await expectFailure(await h.send(), 500, "error");
     expect(h.interpret).not.toHaveBeenCalled();
@@ -681,7 +716,7 @@ describe("client pseudonyms (spec 011)", () => {
     h.measurement.mockImplementation(
       createCommandMeasurement({
         window,
-        openStore: () => h.memory,
+        openDatabase: () => h.scoped,
         clock: h.clock,
         log: () => {},
       }),
@@ -693,26 +728,28 @@ describe("client pseudonyms (spec 011)", () => {
     const window = withRealMeasurement();
 
     await h.send();
+    await h.measured();
 
     const pseudonym = h.pseudonymOf(IP);
-    expect(Object.keys(h.memory.snapshot().clients)).toEqual([pseudonym]);
+    expect(h.storedIds()).toEqual([pseudonym]);
     expect(h.measurement.mock.calls[0]?.[0].clientId).toBe(pseudonym);
     expect(JSON.stringify(window)).toContain(pseudonym);
-    expect(JSON.stringify([h.memory.snapshot(), window])).not.toContain(IP);
+    expect(JSON.stringify(window)).not.toContain(IP);
+    expect(await findTraces(h.folder.directory, { texts: [IP] })).toEqual([]);
   });
 
   it("AC-1: neither an IPv6 address nor its /64 prefix reaches the state or the window", async () => {
     const window = withRealMeasurement();
 
     await h.send(undefined, { "x-real-ip": IPV6 });
+    await h.measured();
 
-    const stored = JSON.stringify([h.memory.snapshot(), window]);
-    expect(Object.keys(h.memory.snapshot().clients)).toEqual([
-      h.pseudonymOf("2001:0db8:0001:0002::/64"),
-    ]);
-    for (const part of ["2001:db8", "2001:0db8", "::/64"]) {
-      expect(stored).not.toContain(part);
+    const parts = ["2001:db8", "2001:0db8", "::/64", IPV6];
+    expect(h.storedIds()).toEqual([h.pseudonymOf("2001:0db8:0001:0002::/64")]);
+    for (const part of parts) {
+      expect(JSON.stringify(window)).not.toContain(part);
     }
+    expect(await findTraces(h.folder.directory, { texts: parts })).toEqual([]);
   });
 
   it("AC-2: a failed command leaves no IP in the state, the window, the logs or the answer", async () => {
@@ -720,9 +757,10 @@ describe("client pseudonyms (spec 011)", () => {
     h.interpret.mockRejectedValue(new Error(`failed for ${IP}`));
 
     const response = await h.send();
+    await h.measured();
 
+    expect(await findTraces(h.folder.directory, { texts: [IP] })).toEqual([]);
     const everything = JSON.stringify([
-      h.memory.snapshot(),
       window,
       window.summary(),
       h.logs,
@@ -740,7 +778,7 @@ describe("client pseudonyms (spec 011)", () => {
 
     await expectFailure(response.clone(), 500, "error");
     expect(h.interpret).not.toHaveBeenCalled();
-    expect(h.memory.snapshot().clients).toEqual({});
+    expect(h.storedIds()).toEqual([]);
     expect(h.measurement).toHaveBeenCalledExactlyOnceWith({
       result: "error",
       durationMs: expect.any(Number),

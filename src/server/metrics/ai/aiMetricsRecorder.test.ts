@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeClock } from "@/test/fakeClock";
-import { MemoryStateStore } from "@/test/memoryStateStore";
+import {
+  createStateFolder,
+  createTestDatabase,
+} from "@/test/stateTestDatabase";
 import type { AiAnswer } from "../../ai/aiAnswer";
 import { StateUnavailableError } from "../../state/types";
 import { InMemoryAiFigures } from "./aiFigures";
@@ -28,42 +32,52 @@ const withTokens = (remaining: number): AiAnswer["limits"] => ({
   tokens: { remaining, limit: 8000, resetsAt: null },
 });
 
+const folders: ReturnType<typeof createStateFolder>[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) folder.remove();
+});
+
 function setup() {
+  const folder = createStateFolder();
+  folders.push(folder);
   const clock = new FakeClock();
-  const store = new MemoryStateStore();
+  const { database } = createTestDatabase(folder.directory);
   const figures = new InMemoryAiFigures();
   const log = vi.fn();
-  const recorder = createAiMetricsRecorder({ store, figures, clock, log });
-  return { clock, store, figures, log, recorder };
+  const recorder = createAiMetricsRecorder({ database, figures, clock, log });
+  const tokens = async () =>
+    (await database.read(({ stats }) => stats.getCurrentDayData(clock.now())))
+      .tokens;
+  return { clock, database, figures, log, recorder, tokens };
 }
 
 describe("AI metrics recorder", () => {
   it("AC-4: adds the totals of the day", async () => {
-    const { recorder, store } = setup();
+    const { recorder, tokens } = setup();
 
     await recorder.record(answer({ usage: usage(150) }));
     await recorder.record(answer({ usage: usage(120) }));
 
-    expect(store.snapshot().daily.tokens).toBe(270);
+    expect(await tokens()).toBe(270);
   });
 
   it("AC-4: the total starts again after UTC midnight", async () => {
-    const { recorder, store, clock } = setup();
+    const { recorder, tokens, clock } = setup();
     await recorder.record(answer({ usage: usage(150) }));
 
     clock.advance(24 * 60 * 60 * 1000);
     await recorder.record(answer({ usage: usage(7) }));
 
-    expect(store.snapshot().daily.tokens).toBe(7);
+    expect(await tokens()).toBe(7);
   });
 
   it("AC-3: adds nothing without a valid total (429, missing, not invented)", async () => {
-    const { recorder, store } = setup();
+    const { recorder, tokens } = setup();
 
     await recorder.record(answer());
     await recorder.record(answer({ usage: usage(null, 100, 20) }));
 
-    expect(store.snapshot().daily.tokens).toBe(0);
+    expect(await tokens()).toBe(0);
   });
 
   it("AC-2, AC-3: the last request is the latest answer with usage", async () => {
@@ -101,9 +115,9 @@ describe("AI metrics recorder", () => {
   });
 
   it("AC-20: a failing store is swallowed and logged as a code only", async () => {
-    const { recorder, store, log, figures } = setup();
-    vi.spyOn(store, "transact").mockRejectedValue(
-      new StateUnavailableError("secret path /data/state.json"),
+    const { recorder, database, log, figures } = setup();
+    vi.spyOn(database, "transact").mockRejectedValue(
+      new StateUnavailableError("secret path /data/geogrind.db"),
     );
 
     await expect(

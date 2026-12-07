@@ -1,6 +1,6 @@
 import type { AiAnswer } from "../../ai/aiAnswer";
-import { addTokens } from "../../state/rules";
-import type { Clock, StateStore } from "../../state/types";
+import type { StateDatabase } from "../../state/stateDatabase";
+import type { Clock } from "../../state/types";
 import type { AiFigures } from "./aiFigures";
 
 export interface AiMetricsRecorder {
@@ -9,7 +9,7 @@ export interface AiMetricsRecorder {
 }
 
 export interface AiMetricsRecorderDeps {
-  store: StateStore;
+  database: StateDatabase;
   figures: AiFigures;
   clock: Clock;
   /** Receives the error name only, never content. */
@@ -21,7 +21,7 @@ function errorName(error: unknown): string {
 }
 
 export function createAiMetricsRecorder({
-  store,
+  database,
   figures,
   clock,
   log,
@@ -32,7 +32,10 @@ export function createAiMetricsRecorder({
         figures.update(answer);
         const total = answer.usage?.total;
         if (total === null || total === undefined) return;
-        await store.transact((state) => addTokens(state, total, clock.now()));
+        const now = clock.now();
+        await database.transact(({ stats }) =>
+          stats.addTokens(stats.currentDay(now), total),
+        );
       } catch (error) {
         log(errorName(error));
       }

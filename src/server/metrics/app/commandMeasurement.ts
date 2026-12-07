@@ -1,6 +1,6 @@
 import type { ResultKey } from "@/shared/metricsContract";
-import { addResult } from "../../state/rules";
-import type { Clock, StateStore } from "../../state/types";
+import type { StateDatabase } from "../../state/stateDatabase";
+import type { Clock } from "../../state/types";
 import type { CommandWindow } from "./commandWindow";
 
 /** One processed command: its result and duration, no content. */
@@ -17,7 +17,7 @@ export type CommandMeasurementRecorder = (entry: CommandMeasurement) => void;
 export interface CommandMeasurementDeps {
   window: CommandWindow;
   /** Opened per measurement, so a broken configuration is caught here, not in the command. */
-  openStore(): StateStore;
+  openDatabase(): StateDatabase;
   clock: Clock;
   /** Receives the error name only, never content. */
   log(code: string): void;
@@ -29,7 +29,7 @@ function errorName(error: unknown): string {
 
 export function createCommandMeasurement({
   window,
-  openStore,
+  openDatabase,
   clock,
   log,
 }: CommandMeasurementDeps): CommandMeasurementRecorder {
@@ -38,8 +38,10 @@ export function createCommandMeasurement({
       window.record(entry);
       const now = clock.now();
       // Not awaited: collecting metrics never delays a command.
-      openStore()
-        .transact((state) => addResult(state, entry.result, now))
+      openDatabase()
+        .transact(({ stats }) =>
+          stats.incrementResult(stats.currentDay(now), entry.result),
+        )
         .catch((error: unknown) => log(errorName(error)));
     } catch (error) {
       log(errorName(error));

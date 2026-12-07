@@ -62,9 +62,9 @@ describe("TermsTab", () => {
     [
       "cs",
       "Podmínky užívání a zásady ochrany osobních údajů",
-      "(verze 2026-11-28)",
+      "(verze 2026-12-03)",
     ],
-    ["en", "Terms of use and privacy notice", "(version 2026-11-28)"],
+    ["en", "Terms of use and privacy notice", "(version 2026-12-03)"],
   ] as const)(
     "AC-11, NFR-5: in %s the text is a headed document with nine numbered sections",
     (locale, title, version) => {
@@ -161,8 +161,8 @@ describe("TermsTab", () => {
     },
   );
 
-  it("spec 014 FR-16: the terms version is the date of the contact change", () => {
-    expect(TERMS_VERSION).toBe("2026-11-28");
+  it("spec 017 FR-16: the terms version is the date of the client-record change", () => {
+    expect(TERMS_VERSION).toBe("2026-12-03");
   });
 
   it.each([

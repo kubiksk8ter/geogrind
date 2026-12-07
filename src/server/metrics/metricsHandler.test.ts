@@ -1,9 +1,15 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
 import * as v from "valibot";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { metricsResponseSchema, noResults } from "@/shared/metricsContract";
 import { FakeClock } from "@/test/fakeClock";
-import { MemoryStateStore } from "@/test/memoryStateStore";
+import {
+  createScopedTestDatabase,
+  createStateFolder,
+} from "@/test/stateTestDatabase";
 import type { AppEnv } from "../config/env";
+import { formatPseudonym } from "../privacy/pseudonym";
 import { CommandLimits } from "../state/limits";
 import { StateUnavailableError } from "../state/types";
 import { InMemoryAiFigures } from "./ai/aiFigures";
@@ -23,11 +29,42 @@ const ENV: AppEnv = {
   dailyCap: 500,
 };
 
-const _NO_FIGURE = { remaining: null, limit: null, resetsAt: null };
+const LIVE = "liveKey0";
+const CLIENT = formatPseudonym(LIVE, "aaaaaaaaaaaaaaaa");
+
+let folder: ReturnType<typeof createStateFolder>;
+beforeEach(() => {
+  folder = createStateFolder();
+});
+afterEach(() => folder.remove());
 
 function setup() {
   const clock = new FakeClock(Date.UTC(2026, 10, 13, 12));
-  const store = new MemoryStateStore();
+  const { database } = createScopedTestDatabase(
+    folder.directory,
+    () => LIVE,
+    clock,
+  );
+  /** Stores the figures of the current day. */
+  const seed = (figures: {
+    count?: number;
+    tokens?: number;
+    success?: number;
+    error?: number;
+  }) =>
+    database.transact(({ stats }) => {
+      const day = stats.currentDay(clock.now());
+      for (let i = 0; i < (figures.count ?? 0); i++)
+        stats.incrementAiCalls(day);
+      stats.addTokens(day, figures.tokens ?? 0);
+      for (let i = 0; i < (figures.success ?? 0); i++) {
+        stats.incrementResult(day, "success");
+      }
+      for (let i = 0; i < (figures.error ?? 0); i++) {
+        stats.incrementResult(day, "error");
+      }
+    });
+  const fileBytes = () => readFileSync(folder.file);
   const figures = new InMemoryAiFigures();
   const commandWindow = new CommandWindow({ clock });
   const nominatim = new InMemoryServiceStatus();
@@ -36,7 +73,8 @@ function setup() {
   const handle = createMetricsHandler({
     loadEnv: () => state.loadEnv(),
     createServices: () => ({
-      store,
+      database,
+      validKeyId: () => LIVE,
       figures,
       commandWindow,
       nominatim,
@@ -52,7 +90,9 @@ function setup() {
     send({ "sec-fetch-site": "same-origin", ...headers }, method);
   return {
     clock,
-    store,
+    database,
+    seed,
+    fileBytes,
     figures,
     commandWindow,
     nominatim,
@@ -88,19 +128,8 @@ describe("GET /api/metrics", () => {
   });
 
   it("AC-9: shows the counter of the day and the cap, also when reached", async () => {
-    const { get, store, clock } = setup();
-    await store.transact((state) => ({
-      next: {
-        ...state,
-        daily: {
-          day: "2026-11-13",
-          count: 500,
-          tokens: 270,
-          results: noResults(),
-        },
-      },
-      result: undefined,
-    }));
+    const { get, seed, clock } = setup();
+    await seed({ count: 500, tokens: 270 });
 
     const parsed = await body(await get());
 
@@ -110,20 +139,9 @@ describe("GET /api/metrics", () => {
   });
 
   it("AC-9, AC-4: after UTC midnight the counters read 0 without a write", async () => {
-    const { get, store, clock } = setup();
-    await store.transact((state) => ({
-      next: {
-        ...state,
-        daily: {
-          day: "2026-11-13",
-          count: 37,
-          tokens: 270,
-          results: { ...noResults(), success: 37 },
-        },
-      },
-      result: undefined,
-    }));
-    const before = store.snapshot();
+    const { get, seed, clock, fileBytes } = setup();
+    await seed({ count: 37, tokens: 270, success: 37 });
+    const before = fileBytes();
     clock.set(Date.UTC(2026, 10, 14, 0, 0, 5));
 
     const parsed = await body(await get());
@@ -131,7 +149,7 @@ describe("GET /api/metrics", () => {
     expect(parsed.metrics.ai.dailyCap.used).toBe(0);
     expect(parsed.metrics.ai.dailyTokens).toBe(0);
     expect(parsed.metrics.app.results).toEqual(noResults());
-    expect(store.snapshot()).toBe(before);
+    expect(fileBytes().equals(before)).toBe(true);
   });
 
   it("FR-14, AC-15: the answer holds no secrets, no content and no address", async () => {
@@ -145,15 +163,16 @@ describe("GET /api/metrics", () => {
   });
 
   it("AC-13: reading touches neither the limits nor the state", async () => {
-    const { get, store } = setup();
-    const transact = vi.spyOn(store, "transact");
-    const before = store.snapshot();
+    const { get, database, seed, fileBytes } = setup();
+    await seed({ count: 3, success: 2 });
+    const transact = vi.spyOn(database, "transact");
+    const before = fileBytes();
 
     await get();
     await get();
 
     expect(transact).not.toHaveBeenCalled();
-    expect(store.snapshot()).toBe(before);
+    expect(fileBytes().equals(before)).toBe(true);
   });
 
   it("FR-15: every answer is uncached and has no cross-origin headers", async () => {
@@ -208,8 +227,8 @@ describe("GET /api/metrics", () => {
   );
 
   it("AC-14: an unreadable state file gives the generic error", async () => {
-    const { get, store, log } = setup();
-    vi.spyOn(store, "read").mockRejectedValue(
+    const { get, database, log } = setup();
+    vi.spyOn(database, "read").mockRejectedValue(
       new StateUnavailableError("corrupt /secret/path"),
     );
 
@@ -255,19 +274,8 @@ describe("GET /api/metrics, application group", () => {
   });
 
   it("AC-2: shows today's results from the state file", async () => {
-    const { get, store } = setup();
-    await store.transact((state) => ({
-      next: {
-        ...state,
-        daily: {
-          day: "2026-11-13",
-          count: 7,
-          tokens: 0,
-          results: { ...noResults(), success: 6, error: 1 },
-        },
-      },
-      result: undefined,
-    }));
+    const { get, seed } = setup();
+    await seed({ count: 7, success: 6, error: 1 });
 
     const { metrics } = await body(await get());
 
@@ -279,14 +287,14 @@ describe("GET /api/metrics, application group", () => {
   });
 
   it("AC-6: one command in progress shows 1 and returns to 0 when it ends", async () => {
-    const { get, store, clock } = setup();
-    const limits = new CommandLimits(store, clock, ENV.dailyCap);
-    await limits.recordHit("203.0.113.7");
-    await limits.admit("203.0.113.7");
+    const { get, database, clock } = setup();
+    const limits = new CommandLimits(database, clock, ENV.dailyCap);
+    await limits.recordHit(CLIENT);
+    await limits.admit(CLIENT);
 
     expect((await body(await get())).metrics.app.load.inProgress).toBe(1);
 
-    await limits.complete("203.0.113.7");
+    await limits.complete(CLIENT);
 
     expect((await body(await get())).metrics.app.load.inProgress).toBe(0);
   });
@@ -312,18 +320,19 @@ describe("GET /api/metrics, application group", () => {
   });
 
   it("AC-7: no client address appears in the answer", async () => {
-    const { get, commandWindow, store, clock } = setup();
+    const { get, commandWindow, database, clock } = setup();
     commandWindow.record({
       result: "success",
       durationMs: 1,
       clientId: "203.0.113.7",
     });
-    await new CommandLimits(store, clock, ENV.dailyCap).admit("198.51.100.4");
+    await new CommandLimits(database, clock, ENV.dailyCap).admit(CLIENT);
 
     const text = JSON.stringify(await body(await get()));
 
     expect(text).not.toContain("203.0.113.7");
-    expect(text).not.toContain("198.51.100.4");
+    expect(text).not.toContain(CLIENT);
+    expect(text).not.toContain(LIVE);
   });
 
   it("AC-15: a foreign origin gets no figures of the group", async () => {

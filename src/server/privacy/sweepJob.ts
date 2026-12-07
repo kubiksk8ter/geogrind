@@ -1,10 +1,8 @@
 import "server-only";
 import type { AppEnv } from "../config/env";
-import { createFileStateStore } from "../state/createFileStateStore";
-import { pruneState } from "../state/rules";
+import { createScopedStateDatabase } from "../state/createStateDatabase";
 import type { Clock } from "../state/types";
 import type { ClientKeyring } from "./clientKeyring";
-import { ClientScopedStateStore } from "./clientScopedStateStore";
 
 export interface SweepJobDeps {
   clock: Clock;
@@ -14,8 +12,10 @@ export interface SweepJobDeps {
 }
 
 /**
- * Destroys an expired key, then rewrites the state once: client records of other keys go (all
- * of them when no key lives), expired data is pruned. Never creates a key.
+ * Destroys an expired key, then cleans the state in one transaction: client records of other
+ * keys go (all of them when no key lives) and expired data is deleted. Compacting afterwards
+ * erases the fragments deleted records leave in the database file (spec 017 FR-8). Never
+ * creates a key; a failure of either step fails the sweep, which is then retried as a whole.
  */
 export function createSweepJob({
   clock,
@@ -24,13 +24,8 @@ export function createSweepJob({
 }: SweepJobDeps): () => Promise<void> {
   return async () => {
     keyring.discardIfExpired();
-    const store = new ClientScopedStateStore(
-      createFileStateStore(loadEnv()),
-      () => keyring.validKeyId(),
-    );
-    await store.transact((state) => ({
-      next: pruneState(state, clock.now()),
-      result: undefined,
-    }));
+    const database = createScopedStateDatabase(loadEnv(), keyring, clock);
+    await database.transact(() => undefined);
+    await database.compact();
   };
 }

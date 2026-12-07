@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeClock } from "@/test/fakeClock";
-import { MemoryStateStore } from "@/test/memoryStateStore";
+import {
+  createScopedTestDatabase,
+  createStateFolder,
+  storedClients,
+} from "@/test/stateTestDatabase";
+import { formatPseudonym } from "../privacy/pseudonym";
 import { CommandLimits } from "./limits";
 import {
   COOLDOWN_MS,
@@ -8,20 +14,30 @@ import {
   RATE_LIMIT_WINDOW_MS,
   REQUEST_BUDGET_MS,
 } from "./rules";
+import type { StateDatabase } from "./stateDatabase";
 
 const DAILY_CAP = 3;
-const CLIENT = "203.0.113.7";
-const OTHER_CLIENT = "203.0.113.8";
+const LIVE = "liveKey0";
+const client = (digest: string) => formatPseudonym(LIVE, digest.repeat(16));
+const CLIENT = client("a");
+const OTHER_CLIENT = client("b");
 
+let folder: ReturnType<typeof createStateFolder>;
 let clock: FakeClock;
-let store: MemoryStateStore;
+let database: StateDatabase;
 let limits: CommandLimits;
 
 beforeEach(() => {
+  folder = createStateFolder();
   clock = new FakeClock(Date.UTC(2026, 10, 9, 12, 0, 0));
-  store = new MemoryStateStore();
-  limits = new CommandLimits(store, clock, DAILY_CAP);
+  database = createScopedTestDatabase(
+    folder.directory,
+    () => LIVE,
+    clock,
+  ).database;
+  limits = new CommandLimits(database, clock, DAILY_CAP);
 });
+afterEach(() => folder.remove());
 
 describe("cooldown", () => {
   it("AC-12: a request 9 s after a success must wait for the remaining second", async () => {
@@ -155,15 +171,63 @@ describe("exhausted AI quota", () => {
   });
 });
 
-describe("clean-up", () => {
-  it("drops expired clients and hits so IPs are not kept longer than needed", async () => {
-    await limits.recordHit(CLIENT);
+describe("simultaneous requests (spec 017 AC-4)", () => {
+  it("admits no more hits of one client than the rate limit allows", async () => {
+    const decisions = await Promise.all(
+      Array.from({ length: 25 }, () => limits.recordHit(CLIENT)),
+    );
+
+    expect(decisions.filter(({ kind }) => kind === "allowed")).toHaveLength(
+      RATE_LIMIT_MAX,
+    );
+    expect(storedClients(folder.file)[0]?.hits).toHaveLength(RATE_LIMIT_MAX);
+  });
+
+  it("admits one request of a client at a time", async () => {
+    const admissions = await Promise.all(
+      Array.from({ length: 10 }, () => limits.admit(CLIENT)),
+    );
+
+    expect(admissions.filter(({ kind }) => kind === "admitted")).toHaveLength(
+      1,
+    );
+  });
+
+  it("never exceeds the daily cap with many clients and counts each call once", async () => {
+    const clients = Array.from({ length: 20 }, (_, index) =>
+      formatPseudonym(LIVE, String(index).padStart(16, "c")),
+    );
+
+    const admissions = await Promise.all(clients.map((id) => limits.admit(id)));
+
+    expect(admissions.filter(({ kind }) => kind === "admitted")).toHaveLength(
+      DAILY_CAP,
+    );
+    expect(
+      (await database.read(({ stats }) => stats.getCurrentDayData(clock.now())))
+        .count,
+    ).toBe(DAILY_CAP);
+  });
+});
+
+describe("expiry and deletion (spec 017 FR-5, AC-7)", () => {
+  it("an expired record no longer counts and is deleted at the next state change", async () => {
+    for (let index = 0; index < RATE_LIMIT_MAX; index++) {
+      await limits.recordHit(CLIENT);
+    }
     await limits.admit(CLIENT);
     await limits.complete(CLIENT);
     clock.advance(RATE_LIMIT_WINDOW_MS);
 
-    await limits.recordHit(OTHER_CLIENT);
-
-    expect(Object.keys(store.snapshot().clients)).toEqual([OTHER_CLIENT]);
+    expect(await limits.recordHit(CLIENT)).toEqual({ kind: "allowed" });
+    expect(await limits.admit(CLIENT)).toEqual({ kind: "admitted" });
+    expect(storedClients(folder.file)).toEqual([
+      {
+        id: CLIENT,
+        cooldownUntil: null,
+        inflightUntil: clock.now() + REQUEST_BUDGET_MS,
+        hits: [clock.now()],
+      },
+    ]);
   });
 });

@@ -131,7 +131,8 @@ shown at [https://geogrind.cz/release.json](https://geogrind.cz/release.json) (`
 `bash deploy/verify.sh https://geogrind.cz <commit>` (needs only `curl`, runs at the end of every
 deploy) prints one line per check: https and `www` redirects, `/` to `/cs` or `/en`, the commit in
 `/release.json`, `/robots.txt`, `/sitemap.xml` and both sharing preview images served without a
-redirect, no state file over the web, same-origin rules of `/api/command` and
+redirect, neither the old state file nor the database (`geogrind.db`, its journal) over the web,
+same-origin rules of `/api/command` and
 `/api/metrics`, one real "Zoom to Prague" (one AI call) and that the proxy replaces `X-Real-IP`
 (the next command must wait). Run it again only after a minute.
 
@@ -140,14 +141,54 @@ redirect, no state file over the web, same-origin rules of `/api/command` and
 `sudo geogrind-rollback` on the host (or `ssh -i <deploy key> deploy@geogrind.cz rollback`)
 switches back to `previous` and health-checks it; running it again returns to the newer release.
 If the previous release is not healthy, the release that ran before is started again and the
-rollback fails. The state in `/var/lib/geogrind` is never touched. If the release notes of a
-release say so, delete `/var/lib/geogrind/state.json` before the rollback (it holds only
-counters).
+rollback fails. Leave `/var/lib/geogrind` alone: no file there needs deleting or editing for a
+rollback. Release 2.0.0 ignores `geogrind.db` and starts with empty counters in a new
+`state.json`; rolling forward again deletes that file at start and finds the database history
+intact. While 2.0.0 runs, the client records of the newer release stay in the unused database
+until the roll-forward, and its terms again promise deletion within 60 seconds.
+
+## State database
+
+`/var/lib/geogrind/geogrind.db` (SQLite, created at the first start; a `geogrind.db-journal`
+exists only during a write) holds:
+
+- **Client limit records** (rate limit, cooldown, in-flight mark) under the client's keyed
+  pseudonym, never an IP address. A record stops counting at the latest 60 s after the client's
+  last command. It is removed from the database at the next state change, at the latest at
+  midnight UTC (key expiry), or at the next start if the server was stopped.
+- **Erasure:** the cleanup at midnight UTC and at start also compacts the file (`VACUUM`), so no
+  remnant of a deleted record stays in it. A failed cleanup is logged (`[privacy]`) and retried
+  every minute.
+- **Daily statistics** of the current UTC day and the 29 days before it (AI calls, tokens,
+  commands per result; no client data) and the global AI block. Older days are deleted
+  automatically.
+
+The file stays small: a few hundred KB normally, at most about 10 MB under the heaviest load the
+limits allow. **Nothing is backed up**, neither automatically nor by hand; losing the file loses
+only counters, up to 30 days of statistics and short-lived client records.
+
+One-time reset with the first release on the database (the one after 2.0.0): `state.json`,
+`state.lock` and `state.json.<pid>.tmp` are deleted at start without being read, so the day's
+counters, the client limits and any AI block start empty. The daily cap may thus be exceeded on
+that day by what was used before.
+
+Damaged database (commands and the metrics answer `error`, `[state]` lines in the journal): the
+app never repairs, replaces or deletes it. Stop the service, move `geogrind.db` **together with**
+any `geogrind.db-journal` out of the folder, start the service (it creates a new empty database),
+then delete the moved files, as they may hold client records:
+
+```bash
+sudo systemctl stop geogrind
+sudo install -d -m 0700 /root/geogrind-damaged
+sudo sh -c 'mv /var/lib/geogrind/geogrind.db* /root/geogrind-damaged/'
+sudo systemctl start geogrind
+sudo rm -r /root/geogrind-damaged
+```
 
 ## Logs, updates and disk
 
 - `systemctl status geogrind`: is it running; `journalctl -u geogrind --since "7 days ago"`: the
-  app's `[command]`, `[metrics]` and `[privacy]` lines; `journalctl -t geogrind-deploy`: deploy
+  app's `[command]`, `[metrics]`, `[privacy]` and `[state]` lines; `journalctl -t geogrind-deploy`: deploy
   and rollback messages. The journal keeps 14 days, at most 200 MB; no secrets and no visitor IP
   addresses are logged.
 - Caddy's own log is discarded (global `log { output discard }` in the

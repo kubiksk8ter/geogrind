@@ -20,8 +20,12 @@
 - Geocoding: Nominatim (OSM public instance) via `fetch`, worldwide (no country restriction).
 - Client state: Zustand 5 (vanilla store + React hook) – tiny, testable outside React; holds the
   command history, mirrored to session storage (validated on load, quota-aware).
-- Server state: one JSON file on local disk behind a `StateStore` interface (single instance).
-  Client ids in it are keyed hashes (HMAC-SHA-256, key in memory only, rotated at UTC midnight).
+- Server state: SQLite through the built-in `node:sqlite` (release candidate in Node 26, no ORM),
+  one relational file in `STATE_DIR` (single instance), reached through a `ClientRepository` and
+  a `StatsRepository` with targeted queries; holds client limits (clients and hits as rows), the
+  AI block and 30 days of daily statistics. Client ids are keyed hashes (HMAC-SHA-256, key in
+  memory only, rotated at UTC midnight). Designed in 017, not yet implemented (a JSON file until
+  then).
 - `server-only` marks server modules so they cannot reach the browser bundle.
 - Production: one Wedos VPS (Ubuntu Server 24.04, 1 vCPU, 1 GB RAM, 10 GB SSD; owner's choice),
   Node 26 as a systemd service on `127.0.0.1`, Caddy 2 in front (automatic HTTPS, sets
@@ -40,7 +44,8 @@ src/components/  React components, one folder per feature (map, language-switch,
 src/map/         MapEngine interface, MapLibre implementation, map config
 src/app/api/     Route Handlers for the command and metrics endpoints (wiring only)
 src/server/      server-only code: command pipeline, ai, geocoding, state, metrics, config,
-                 privacy (client-id keyring, state purge, key-expiry sweeper)
+                 privacy (client-id keyring, state purge, key-expiry sweeper);
+                 state/sqlite/ = database access and repositories, the only place with SQL
 src/instrumentation.ts  boot hook (Node runtime): cleans client data left by a previous run
 src/shared/      contracts shared by browser and server (action registry, schemas, text rules, time formatters)
 src/config/      app-wide constants (e.g. APP_NAME)
@@ -107,9 +112,9 @@ Other server env: `CLIENT_IP_HEADER`, `APP_ORIGIN`, `STATE_DIR`, `DAILY_CAP` (se
 - Client IP only from an operator-named trusted header (`CLIENT_IP_HEADER`), because Next fills
   `x-forwarded-for` only when absent (forgeable); needs a reverse proxy –
   [design 005](design/005-ai-implementation.md)
-- Cooldown, rate limit and daily cap in a lock-protected, atomically written JSON file
-  (`.data/`, git-ignored); corrupt state fails safe; hosting needs a persistent disk –
-  [design 005](design/005-ai-implementation.md)
+- Cooldown, rate limit and daily cap are atomic and persisted in `STATE_DIR` (`.data/`,
+  git-ignored); damaged state fails safe; hosting needs a persistent disk –
+  [design 005](design/005-ai-implementation.md) (its JSON file is replaced by design 017)
 - Map moves by `MapEngine.moveTo` (`fitBounds`; reduced motion = jump); server sends bounds –
   [design 005](design/005-ai-implementation.md)
 - Side panel with command history: Zustand store, session-storage persistence with per-entry
@@ -141,5 +146,13 @@ Other server env: `CLIENT_IP_HEADER`, `APP_ORIGIN`, `STATE_DIR`, `DAILY_CAP` (se
 - Automatic deployment from `main` only after CI succeeded (`workflow_run`), with one SSH key that
   can only run a forced deploy command; the Groq key exists only on the host –
   [design 013](design/013-production-deployment-and-hosting.md)
+- SQLite replaces the state file: layers route, handler, service/pure rules, repositories
+  (`ClientRepository`, `StatsRepository`); each limit operation is one `BEGIN IMMEDIATE`
+  transaction with targeted queries; rollback journal (no WAL); deleted client data is
+  unreachable at once and its fragments are erased by `VACUUM` in the cleanup at key expiry and
+  start (never per request; `secure_delete` alone left index fragments), proven by a raw-byte
+  test; additive-only schema
+  migrations (`user_version`) so the previous release keeps working; no backups –
+  [design 017](design/017-database-state-store.md)
 - Tailwind CSS added at the user's request (supersedes "no Tailwind" in design 001); shared
   class sets live in `src/components/sharedConstants.ts`

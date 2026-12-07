@@ -133,6 +133,10 @@ check_hidden_paths() {
   for path in /state.json /.data/state.json /api/verify-unknown; do
     expect_status 404 "AC-12: $path is not served" "$origin$path"
   done
+  # Spec 017 FR-13: the state database and its journal are not downloadable.
+  for path in /geogrind.db /geogrind.db-journal /.data/geogrind.db /.data/geogrind.db-journal; do
+    expect_status 404 "spec 017 AC-16: $path is not served" "$origin$path"
+  done
 }
 
 check_origin_rules() {

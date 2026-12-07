@@ -4,7 +4,7 @@ import { getEnv } from "@/server/config/env";
 import { createCommandMeasurement } from "@/server/metrics/app/commandMeasurement";
 import { sharedCommandWindow } from "@/server/metrics/app/commandWindow";
 import { sharedClientKeyring } from "@/server/privacy/shared";
-import { createScopedStateStore } from "@/server/state/createScopedStateStore";
+import { createScopedStateDatabase } from "@/server/state/createStateDatabase";
 import { REQUEST_BUDGET_MS } from "@/server/state/rules";
 import { systemClock } from "@/server/state/types";
 
@@ -16,7 +16,8 @@ const handler = createCommandHandler({
   // Outside createServices, so commands that fail before the services exist are counted too.
   measurement: createCommandMeasurement({
     window: sharedCommandWindow(),
-    openStore: () => createScopedStateStore(getEnv()),
+    openDatabase: () =>
+      createScopedStateDatabase(getEnv(), sharedClientKeyring(), systemClock),
     clock: systemClock,
     log: (code) => console.warn("[metrics]", code),
   }),

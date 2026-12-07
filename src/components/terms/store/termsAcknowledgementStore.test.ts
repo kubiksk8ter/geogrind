@@ -39,6 +39,20 @@ describe("terms acknowledgement store", () => {
     ).toEqual({ state: { acknowledgedVersion: TERMS_VERSION }, version: 1 });
   });
 
+  it("spec 017 AC-19: a visitor who acknowledged the previous version (2026-11-28) sees the notice again, once", () => {
+    const storage = storageWith(
+      JSON.stringify({
+        state: { acknowledgedVersion: "2026-11-28" },
+        version: 1,
+      }),
+    );
+    expect(noticeNeeded(storage)).toBe(true);
+
+    termsStore(storage).getState().acknowledge();
+
+    expect(noticeNeeded(storage)).toBe(false);
+  });
+
   it("nothing is written before the acknowledgement", () => {
     const storage = new FakeStorage();
 
